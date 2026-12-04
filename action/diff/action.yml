@@ -69,7 +69,7 @@ runs:
       run: |
         # `cache-dependency-path` seems to need to be within the current directory. Use a temporary directory
         tempdir=$(mktemp --directory --tmpdir=. --suffix=-flux-local-diff-action)
-        cp ${{ github.action_path }}/../../requirements.txt ${tempdir}
+        cp "${GITHUB_ACTION_PATH}/../../requirements.txt" "${tempdir}"
         echo "directory=${tempdir}" >> $GITHUB_OUTPUT
     - name: Install uv
       uses: maestra-io/github-actions/setup-uv-nora@f40b5191253ae7e28c10836989a77255666141e4 # v1.104.0
@@ -79,44 +79,63 @@ runs:
         python-version: ${{ inputs.python-version }}
         activate-environment: true
     - name: Install dependencies
+      env:
+        REQUIREMENTS_DIR: ${{ steps.copy-requirements.outputs.directory }}
       run: |
-        uv pip install -r ${{ steps.copy-requirements.outputs.directory }}/requirements.txt
-        uv pip install -e ${{ github.action_path }}/../../
+        uv pip install -r "${REQUIREMENTS_DIR}/requirements.txt"
+        uv pip install -e "${GITHUB_ACTION_PATH}/../../"
       shell: bash
     - name: Checkout PR branch
       uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       with:
         path: pr
         token: ${{ inputs.token }}
+        persist-credentials: false # flux-local reads the two trees locally, no step uses the remote
     - name: Checkout live branch
       uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       with:
         ref: ${{ inputs.live-branch }}
         path: live
         token: ${{ inputs.token }}
+        persist-credentials: false
     - name: Diff Resources
       id: flux_diff
+      env:
+        RESOURCE: ${{ inputs.resource }}
+        API_VERSIONS: ${{ inputs.api-versions }}
+        REGISTRY_CONFIG: ${{ inputs.registry-config }}
+        LOG_LEVEL: ${{ inputs.debug != 'true' && 'INFO' || 'DEBUG' }}
+        DIFF_LINES: ${{ inputs.diff-lines }}
+        CLUSTER_PATH: ${{ inputs.path }}
+        STRIP_ATTRS: ${{ inputs.strip-attrs }}
+        SKIP_CRDS_FLAG: ${{ inputs.skip-crds != 'true' && '--no-skip-crds' || '--skip-crds' }}
+        SKIP_SECRETS_FLAG: ${{ inputs.skip-secrets != 'true' && '--no-skip-secrets' || '--skip-secrets' }}
+        SKIP_INVALID_PATHS_FLAG: ${{ inputs.skip-invalid-kustomization-paths != 'true' && '--no-skip-invalid-kustomization-paths' || '--skip-invalid-kustomization-paths' }}
+        LIMIT_BYTES: ${{ inputs.limit-bytes }}
+        KUSTOMIZE_BUILD_FLAGS: ${{ inputs.kustomize-build-flags }}
+        SOURCES: ${{ inputs.sources }}
       run: |
-        if [[ "${{ inputs.resource }}" == "helmrelease" ]]; then
-          extra_flags="--api-versions=${{ inputs.api-versions}} --registry-config=${{ inputs.registry-config }}"
+        if [[ "${RESOURCE}" == "helmrelease" ]]; then
+          extra_flags="--api-versions=${API_VERSIONS} --registry-config=${REGISTRY_CONFIG}"
         else
           extra_flags=""
         fi
+        # extra_flags stays unquoted: it carries two flags (word splitting as before).
         flux-local \
-            --log-level ${{ inputs.debug != 'true' && 'INFO' || 'DEBUG' }} \
+            --log-level "${LOG_LEVEL}" \
             diff \
-            ${{ inputs.resource }} \
-            --unified ${{ inputs.diff-lines }} \
-            --path ${GITHUB_WORKSPACE}/pr/${{ inputs.path }} \
-            --path-orig ${GITHUB_WORKSPACE}/live/${{ inputs.path }} \
-            --strip-attrs "${{ inputs.strip-attrs }}" \
-            --${{ inputs.skip-crds != 'true' && 'no-' || '' }}skip-crds \
-            --${{ inputs.skip-secrets != 'true' && 'no-' || '' }}skip-secrets \
-            --${{ inputs.skip-invalid-kustomization-paths != 'true' && 'no-' || '' }}skip-invalid-kustomization-paths \
-            --limit-bytes ${{ inputs.limit-bytes }} \
+            "${RESOURCE}" \
+            --unified "${DIFF_LINES}" \
+            --path "${GITHUB_WORKSPACE}/pr/${CLUSTER_PATH}" \
+            --path-orig "${GITHUB_WORKSPACE}/live/${CLUSTER_PATH}" \
+            --strip-attrs "${STRIP_ATTRS}" \
+            "${SKIP_CRDS_FLAG}" \
+            "${SKIP_SECRETS_FLAG}" \
+            "${SKIP_INVALID_PATHS_FLAG}" \
+            --limit-bytes "${LIMIT_BYTES}" \
             --all-namespaces \
-            --kustomize-build-flags="${{ inputs.kustomize-build-flags }}" \
-            --sources "${{ inputs.sources }}" \
+            --kustomize-build-flags="${KUSTOMIZE_BUILD_FLAGS}" \
+            --sources "${SOURCES}" \
             --output-file diff.patch \
             ${extra_flags}
       shell: bash
