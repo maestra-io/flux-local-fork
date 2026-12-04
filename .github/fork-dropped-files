@@ -1,0 +1,7 @@
+# Upstream (allenporter/flux-local) workflows this fork does not run, deleted on purpose (issues-maestra#1858).
+# container-release: no release was ever published here and nothing pulls ghcr.io/maestra-io/flux-local-fork;
+# cruft: upstream's template sync, its daily PRs are never merged here; pages: gated to upstream only.
+# Whoever merges upstream into main git-rms these paths again and reviews every new upstream workflow.
+.github/workflows/container-release.yaml
+.github/workflows/cruft.yaml
+.github/workflows/pages.yaml
